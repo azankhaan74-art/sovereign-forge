@@ -10,37 +10,64 @@ name: Build Sovereign Forge APK
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Download repository
+        uses: actions/checkout@v4
 
-      - name: Extract game ZIP
-        run: unzip -o "Sovereign_Forge_Complete_Game (1).zip" -d game
-
-      - uses: actions/setup-node@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 17
 
-      - name: Prepare project
+      - name: Find and extract game ZIP
         run: |
+          mkdir -p game
+          ZIP_FILE=$(find . -maxdepth 2 -type f -iname '*.zip' -not -path './.git/*' | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Game ZIP not found"
+            ls -la
+            exit 1
+          fi
+          echo "Found: $ZIP_FILE"
+          unzip -o "$ZIP_FILE" -d game
+
+      - name: Prepare game files
+        run: |
+          GAME_INDEX=$(find game -type f -name index.html | head -n 1)
+          if [ -z "$GAME_INDEX" ]; then
+            echo "Game index.html not found"
+            find game -maxdepth 4 -type f
+            exit 1
+          fi
+          GAME_DIR=$(dirname "$GAME_INDEX")
           mkdir -p www
-          cp -r game/sovereign_forge/. www/
+          cp -r "$GAME_DIR"/. www/
+
+      - name: Install Capacitor
+        run: |
           printf '%s\n' '{"name":"sovereign-forge","version":"1.0.0","private":true,"dependencies":{"@capacitor/core":"^6.2.0","@capacitor/android":"^6.2.0","@capacitor/cli":"^6.2.0"}}' > package.json
           printf '%s\n' '{"appId":"com.azankhan.sovereignforge","appName":"Sovereign Forge","webDir":"www"}' > capacitor.config.json
           npm install
 
-      - run: npx cap add android
-      - run: npx cap sync android
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Sync Android
+        run: npx cap sync android
 
       - name: Build APK
         working-directory: android
         run: ./gradlew assembleDebug
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: Sovereign-Forge-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
